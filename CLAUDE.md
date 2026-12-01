@@ -42,6 +42,28 @@ Some older files (`argocd/curryware-argocd-ingress-controller.yaml`, the `ingres
 `additional-projects/curryware-nginx-ingress-class.yaml`) come from the nginx-ingress setup that came before Traefik.
 Gateway API with Traefik is the current approach.
 
+## Cluster DNS (CoreDNS)
+`kafka.curryware.org` and `postgres.curryware.org` are LAN-only names (not in public DNS). CoreDNS forwards to the
+node's upstream resolver, which serves those records only some of the time, so pods failed with "Name or service not
+known": the Yahoo API dropped Kafka publishes (while still returning 200) and the available-players CronJobs failed
+to reach Postgres. Since 2026-11-28/29 both names are pinned in the Corefile:
+```
+    hosts {
+      192.168.11.182 kafka.curryware.org
+      192.168.11.183 postgres.curryware.org
+      fallthrough
+    }
+```
+- This lives only in the cluster (ConfigMap `coredns` in `kube-system`, from the MicroK8s `dns` addon). It is
+  **not** managed by Argo CD or this repo, and disabling/re-enabling the addon or a MicroK8s upgrade can reset it.
+  After either, check `kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}'` and re-add the
+  block after `ready` with `kubectl -n kube-system edit configmap coredns`. The `reload` plugin applies it within
+  about a minute (CoreDNS logs `Reloading complete`).
+- The IPs are hard-coded. If the Kafka or Postgres machine gets a new address, update the block, and keep DHCP
+  reservations for both on the router.
+- To verify, resolve from a throwaway pod, e.g.
+  `kubectl -n default run dns-probe --rm -it --image=busybox:1.37 --restart=Never -- nslookup kafka.curryware.org`.
+
 ## Secrets
 `*secrets*` files are gitignored and must never be committed. They are applied to the cluster by hand. Workloads
 read the Postgres login from the `curryware-postgres-secrets` Secret (`postgres-username`, `postgres-password`).
