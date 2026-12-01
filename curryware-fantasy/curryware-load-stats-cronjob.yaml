@@ -9,8 +9,10 @@ metadata:
     tags.datadoghq.com/service: curryware-nflverse
     tags.datadoghq.com/version: "6"
 spec:
-  # Twice daily at 08:40 and 20:40 UTC. nflverse publishes new games and stat corrections over the
-  # following days, and a run with nothing new changes no rows.
+  # Twice daily at 08:40 and 20:40 UTC. Each run is `curryware-nflverse sync`: it reads each nflverse
+  # release's timestamp.json and loads the season's roster and stats files only when nflverse has
+  # republished them since the last load (tracked in the nflverse_file_loads table). A run with nothing
+  # new downloads only the timestamp.json files.
   schedule: "40 8,20 * * *"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
@@ -45,7 +47,7 @@ spec:
             - name: stats
               image: docker.io/scotcurry4/curryware-nflverse:6
               imagePullPolicy: IfNotPresent
-              args: ["stats"]
+              args: ["sync"]
               # The image has no postgres.env, so every POSTGRES_* setting comes from here.
               # Credentials use the same curryware-postgres-secrets Secret as the other
               # curryware workloads.
