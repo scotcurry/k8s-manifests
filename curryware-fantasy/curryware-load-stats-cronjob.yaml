@@ -9,11 +9,11 @@ metadata:
     tags.datadoghq.com/service: curryware-nflverse
     tags.datadoghq.com/version: "7"
 spec:
-  # Twice daily at 08:40 and 20:40 UTC. Each run is `curryware-nflverse sync`: it reads each nflverse
+  # Hourly at 13 minutes past the hour. Each run is `curryware-nflverse sync`: it reads each nflverse
   # release's timestamp.json and loads the season's roster and stats files only when nflverse has
   # republished them since the last load (tracked in the nflverse_file_loads table). A run with nothing
-  # new downloads only the timestamp.json files.
-  schedule: "40 8,20 * * *"
+  # new downloads only the timestamp.json files, so running hourly costs little.
+  schedule: "13 * * * *"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
