@@ -1,0 +1,179 @@
+# Keeps each Yahoo league's draft analysis current (the Java API's /v1/draft/get_draft_analysis and the
+# front end's Draft tab), one CronJob per league. Each run calls the Yahoo API twice:
+#   1. LoadDraftResults: the league's teams and its whole draft with the starting slots
+#      (DraftResultsTopic, AllTeamInformationTopic). A 409 means the draft isn't done yet: the run
+#      stops there and still succeeds.
+#   2. LoadPlayerWeekPoints: Yahoo-scored points for every drafted player and the league's
+#      replacement pool, for every completed week (PlayerWeekPointsTopic). Every run reloads all
+#      completed weeks, so it also picks up stat corrections and catches up a missed run.
+# The Go processor writes both to Postgres.
+#
+# Tuesdays 15:00 UTC (838859) and 15:30 UTC (523652), September through January: Yahoo has moved
+# current_week on by then (it had by 14:10 UTC), so the week that ended Monday night is included. A
+# run takes about 1.5 minutes. Once the league is finished, later runs reload the same weeks.
+#
+# The game and league ids are one season's (2026: game 470). Change them, and the CronJob names,
+# for each new season's leagues.
+#
+# Run once by hand (e.g. the first backfill after a deploy):
+#   kubectl -n curryware create job --from=cronjob/curryware-draft-analysis-838859 draft-manual-1
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: curryware-draft-analysis-838859
+  labels:
+    app.kubernetes.io/name: curryware-draft-analysis
+    app.kubernetes.io/component: draft-analysis-load
+    tags.datadoghq.com/env: prod
+    tags.datadoghq.com/service: curryware-draft-analysis
+    tags.datadoghq.com/version: "8.24.0"
+spec:
+  schedule: "0 15 * 9-12,1 2"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: curryware-draft-analysis
+            app.kubernetes.io/component: draft-analysis-load
+            tags.datadoghq.com/env: prod
+            tags.datadoghq.com/service: curryware-draft-analysis
+            tags.datadoghq.com/version: "8.24.0"
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            # curl_user in the curlimages/curl image.
+            runAsUser: 100
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: draft-analysis
+              image: docker.io/curlimages/curl:8.24.0
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: GAME_ID
+                  value: "470"
+                - name: LEAGUE_ID
+                  value: "838859"
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  api="http://curryware-yahoo-api:8087/YahooApi"
+                  league="gameId=$GAME_ID&leagueId=$LEAGUE_ID"
+                  status=$(curl -sS -o /tmp/draft.json -w '%{http_code}' --max-time 300 \
+                    "$api/LoadDraftResults?$league")
+                  echo "LoadDraftResults $status: $(cat /tmp/draft.json)"
+                  if [ "$status" = 409 ]; then echo "The draft isn't done yet"; exit 0; fi
+                  [ "$status" = 200 ]
+                  status=$(curl -sS -o /tmp/points.json -w '%{http_code}' --max-time 1200 \
+                    "$api/LoadPlayerWeekPoints?$league")
+                  echo "LoadPlayerWeekPoints $status: $(cat /tmp/points.json)"
+                  [ "$status" = 200 ]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: curryware-draft-analysis-523652
+  labels:
+    app.kubernetes.io/name: curryware-draft-analysis
+    app.kubernetes.io/component: draft-analysis-load
+    tags.datadoghq.com/env: prod
+    tags.datadoghq.com/service: curryware-draft-analysis
+    tags.datadoghq.com/version: "8.24.0"
+spec:
+  schedule: "30 15 * 9-12,1 2"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: curryware-draft-analysis
+            app.kubernetes.io/component: draft-analysis-load
+            tags.datadoghq.com/env: prod
+            tags.datadoghq.com/service: curryware-draft-analysis
+            tags.datadoghq.com/version: "8.24.0"
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            # curl_user in the curlimages/curl image.
+            runAsUser: 100
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: draft-analysis
+              image: docker.io/curlimages/curl:8.24.0
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: GAME_ID
+                  value: "470"
+                - name: LEAGUE_ID
+                  value: "523652"
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  api="http://curryware-yahoo-api:8087/YahooApi"
+                  league="gameId=$GAME_ID&leagueId=$LEAGUE_ID"
+                  status=$(curl -sS -o /tmp/draft.json -w '%{http_code}' --max-time 300 \
+                    "$api/LoadDraftResults?$league")
+                  echo "LoadDraftResults $status: $(cat /tmp/draft.json)"
+                  if [ "$status" = 409 ]; then echo "The draft isn't done yet"; exit 0; fi
+                  [ "$status" = 200 ]
+                  status=$(curl -sS -o /tmp/points.json -w '%{http_code}' --max-time 1200 \
+                    "$api/LoadPlayerWeekPoints?$league")
+                  echo "LoadPlayerWeekPoints $status: $(cat /tmp/points.json)"
+                  [ "$status" = 200 ]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
